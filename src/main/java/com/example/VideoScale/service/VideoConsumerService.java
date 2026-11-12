@@ -6,6 +6,8 @@ import com.example.VideoScale.entity.VideoJob;
 import com.example.VideoScale.repository.VideoJobRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.stereotype.Service;
@@ -16,6 +18,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 
 @Service
+@ConditionalOnProperty(name = "videoscale.role", havingValue = "worker")
 public class VideoConsumerService {
 
     private static final Logger logger = LoggerFactory.getLogger(VideoConsumerService.class);
@@ -23,13 +26,16 @@ public class VideoConsumerService {
     private final VideoStorageService storageService;
     private final FfmpegService ffmpegService;
     private final VideoJobRepository jobRepository;
+    private final String tempRoot;
 
     public VideoConsumerService(VideoStorageService storageService,
                                 FfmpegService ffmpegService,
-                                VideoJobRepository jobRepository) {
+                                VideoJobRepository jobRepository,
+                                @Value("${videoscale.temp-dir}") String tempRoot) {
         this.storageService = storageService;
         this.ffmpegService = ffmpegService;
         this.jobRepository = jobRepository;
+        this.tempRoot = tempRoot;
     }
 
     @KafkaListener(
@@ -55,7 +61,7 @@ public class VideoConsumerService {
 
             // 2. Download from MinIO
             String objectName = message.getObjectName();
-            tempDir = Paths.get("/tmp/videoscale/" + jobId);
+            tempDir = Paths.get(tempRoot, jobId);
             Files.createDirectories(tempDir);
             inputPath = tempDir.resolve(objectName);
 
@@ -102,7 +108,7 @@ public class VideoConsumerService {
                 try {
                     Files.deleteIfExists(p);
                 } catch (Exception cleanupEx) {
-                    logger.warn("Temp cleanup failed for job: {}", jobId, cleanupEx);
+                    logger.warn("Temp cleanup failed for job: {} ({})", jobId, cleanupEx);
                 }
             }
         }

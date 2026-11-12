@@ -1,0 +1,11 @@
+target/
+frontend/node_modules/
+frontend/.next/
+.git/
+.idea/
+.vscode/
+*.md
+!Readme.md
+docs/
+*.pdf
+*.png
