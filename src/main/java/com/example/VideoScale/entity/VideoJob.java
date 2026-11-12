@@ -26,7 +26,9 @@ public class VideoJob {
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 
-    @Column(name = "error_message")
+    // Was varchar(255) by default; FFmpeg/network error text overflows that and either
+    // truncates or fails the write entirely.
+    @Column(name = "error_message", length = 2000)
     private String errorMessage;
 
     // Constructors

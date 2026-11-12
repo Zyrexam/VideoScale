@@ -1,9 +1,11 @@
 package com.example.VideoScale.service;
 
 import io.minio.GetObjectArgs;
+import io.minio.GetPresignedObjectUrlArgs;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
 import io.minio.UploadObjectArgs;
+import io.minio.http.Method;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -35,9 +37,10 @@ public class VideoStorageService {
             extension = originalFileName.substring(originalFileName.lastIndexOf("."));
         }
 
+        // Server-generated key: a client-supplied filename never reaches the object path,
+        // so a name like "../../etc/passwd" cannot influence the stored location.
         String objectName = UUID.randomUUID().toString() + extension;
 
-        // Upload to MinIO
         try (InputStream inputStream = file.getInputStream()) {
             minioClient.putObject(
                     PutObjectArgs.builder()
@@ -64,7 +67,6 @@ public class VideoStorageService {
         }
     }
 
-
     public void uploadFile(Path filePath, String objectName) throws Exception {
         minioClient.uploadObject(
                 UploadObjectArgs.builder()
@@ -74,5 +76,25 @@ public class VideoStorageService {
                         .contentType("video/mp4")
                         .build()
         );
+    }
+
+    /**
+     * Time-limited direct download URL. Keeps video bytes off the API entirely — without
+     * this there is no HTTP path to a processed video at all, so the service never
+     * actually delivers its own output.
+     */
+    public String presignedDownloadUrl(String objectName, int expirySeconds) throws Exception {
+        return minioClient.getPresignedObjectUrl(
+                GetPresignedObjectUrlArgs.builder()
+                        .method(Method.GET)
+                        .bucket(bucketName)
+                        .object(objectName)
+                        .expiry(expirySeconds)
+                        .build()
+        );
+    }
+
+    public String processedObjectName(String jobId, String resolution) {
+        return "processed/" + jobId + "/" + resolution + ".mp4";
     }
 }

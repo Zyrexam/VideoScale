@@ -9,9 +9,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
-import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -38,13 +36,23 @@ public class VideoConsumerService {
         this.tempRoot = tempRoot;
     }
 
+    /**
+     * RECORD ack (not MANUAL) and no method-level {@code @Transactional}.
+     *
+     * The previous combination was actively wrong: @Transactional held a Postgres
+     * connection for the whole multi-minute transcode, and acknowledge() ran inside that
+     * transaction, so a commit failure left the offset committed but the status stale —
+     * a job that nothing would ever retry.
+     *
+     * Retries and the dead-letter topic are handled by DefaultErrorHandler in
+     * KafkaConsumerConfig, which only engages because this method rethrows on failure.
+     */
     @KafkaListener(
             topics = "${spring.kafka.topic.video-processing}",
             groupId = "${spring.kafka.consumer.group-id}",
-            ackMode = "MANUAL"
+            ackMode = "RECORD"
     )
-    @Transactional
-    public void consume(VideoJobMessage message, Acknowledgment acknowledgment) {
+    public void consume(VideoJobMessage message) throws Exception {
         String jobId = message.getJobId();
 
         // Declared outside try so finally can reach them
@@ -68,47 +76,50 @@ public class VideoConsumerService {
             logger.info("Downloading: {}", objectName);
             storageService.downloadVideo(objectName, inputPath);
 
-            // 3. Transcode
+            // 3. Transcode. -2 computes the width from the source aspect ratio and keeps
+            //    it even, which libx264/yuv420p requires. Fixed WxH distorted portrait video.
             output720p = tempDir.resolve("output_720p.mp4");
             output360p = tempDir.resolve("output_360p.mp4");
 
             logger.info("Transcoding to 720p");
-            ffmpegService.transcodeVideo(inputPath, output720p, "1280:720");
+            ffmpegService.transcodeVideo(inputPath, output720p, "-2:720");
 
             logger.info("Transcoding to 360p");
-            ffmpegService.transcodeVideo(inputPath, output360p, "640:360");
+            ffmpegService.transcodeVideo(inputPath, output360p, "-2:360");
 
             // 4. Upload to MinIO
-            String upload720p = "processed/" + jobId + "/720p.mp4";
-            String upload360p = "processed/" + jobId + "/360p.mp4";
-
-            storageService.uploadFile(output720p, upload720p);
-            storageService.uploadFile(output360p, upload360p);
+            storageService.uploadFile(output720p, "processed/" + jobId + "/720p.mp4");
+            storageService.uploadFile(output360p, "processed/" + jobId + "/360p.mp4");
 
             // 5. Update status to COMPLETED
             updateJobStatus(jobId, JobStatus.COMPLETED, null);
-
-            // 6. Acknowledge Kafka
-            acknowledgment.acknowledge();
             logger.info("Job completed: {}", jobId);
 
         } catch (Exception e) {
-            logger.error("Job failed: {}", jobId, e);
+            logger.error("Job failed (attempt handled by DefaultErrorHandler): {}", jobId, e);
 
-            // Update status to FAILED with error message
-            updateJobStatus(jobId, JobStatus.FAILED, e.getMessage());
+            // Persist the reason first — this is what makes the failure visible to the user
+            // rather than silently retrying forever.
+            try {
+                updateJobStatus(jobId, JobStatus.FAILED, e.getMessage());
+            } catch (Exception persistEx) {
+                logger.error("Could not persist FAILED status for job {}", jobId, persistEx);
+            }
 
-            // Don't acknowledge → Kafka will retry
-            // We should add retry limits later
+            // Rethrow so DefaultErrorHandler can apply backoff and, once attempts are
+            // exhausted, route the record to the DLT. Swallowing here would silently
+            // disable the entire retry subsystem.
+            throw e;
+
         } finally {
-            // Cleanup temp files on success AND failure — never let a
-            // cleanup failure mask the real outcome or skip the ack
+            // Cleanup temp files on success AND failure — never let a cleanup failure
+            // mask the real outcome or skip the offset commit.
             for (Path p : new Path[]{inputPath, output720p, output360p, tempDir}) {
                 if (p == null) continue;
                 try {
                     Files.deleteIfExists(p);
                 } catch (Exception cleanupEx) {
-                    logger.warn("Temp cleanup failed for job: {} ({})", jobId, cleanupEx);
+                    logger.warn("Temp cleanup failed for job: {} ({})", jobId, cleanupEx.toString());
                 }
             }
         }
@@ -116,15 +127,22 @@ public class VideoConsumerService {
 
     private void updateJobStatus(String jobId, String status, String errorMessage) {
         VideoJob job = jobRepository.findByJobId(jobId)
-                .orElseThrow(() -> new RuntimeException("Job not found: " + jobId));
+                .orElseThrow(() -> new IllegalStateException("Job not found: " + jobId));
 
         job.setStatus(status);
         job.setUpdatedAt(java.time.LocalDateTime.now());
 
         if (errorMessage != null) {
-            job.setErrorMessage(errorMessage);
+            job.setErrorMessage(truncate(errorMessage));
         }
 
         jobRepository.save(job);
+    }
+
+    private static String truncate(String message) {
+        if (message == null) {
+            return null;
+        }
+        return message.length() <= 900 ? message : message.substring(0, 900) + "…";
     }
 }
