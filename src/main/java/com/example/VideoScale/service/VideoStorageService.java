@@ -29,25 +29,34 @@ public class VideoStorageService {
     }
 
     public String storeVideo(MultipartFile file) throws Exception {
+        return storeVideo(file.getInputStream(), file.getSize(), file.getContentType(),
+                file.getOriginalFilename());
+    }
 
-        String originalFileName = file.getOriginalFilename();
+    /**
+     * Stores an upload under a server-generated key.
+     *
+     * The key is generated server-side: a client-supplied filename never reaches the
+     * object path, so a name like "../../etc/passwd" cannot influence the stored
+     * location.
+     */
+    public String storeVideo(InputStream inputStream, long size, String contentType,
+                             String originalFileName) throws Exception {
         String extension = "";
 
         if (originalFileName != null && originalFileName.contains(".")) {
             extension = originalFileName.substring(originalFileName.lastIndexOf("."));
         }
 
-        // Server-generated key: a client-supplied filename never reaches the object path,
-        // so a name like "../../etc/passwd" cannot influence the stored location.
         String objectName = UUID.randomUUID().toString() + extension;
 
-        try (InputStream inputStream = file.getInputStream()) {
+        try (InputStream stream = inputStream) {
             minioClient.putObject(
                     PutObjectArgs.builder()
                             .bucket(bucketName)
                             .object(objectName)
-                            .stream(inputStream, file.getSize(), -1)
-                            .contentType(file.getContentType())
+                            .stream(stream, size, -1)
+                            .contentType(contentType)
                             .build()
             );
         }

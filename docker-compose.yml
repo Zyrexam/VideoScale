@@ -106,6 +106,10 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/videoscale
       # Worker connections are short and sparse; API connections are the scarce resource.
       SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "5"
+    ports:
+      # Actuator/Prometheus. The worker serves no API endpoints; this port exists only
+      # so Prometheus can scrape transcode metrics.
+      - "8081:8081"
     volumes:
       - worker_temp:/tmp/videoscale
     depends_on:
@@ -115,10 +119,26 @@ services:
     networks:
       - videoscale-network
 
+  prometheus:
+    image: docker.io/prom/prometheus:latest
+    container_name: videoscale-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    depends_on:
+      - api
+      - worker
+    restart: unless-stopped
+    networks:
+      - videoscale-network
+
 volumes:
   postgres_data:
   minio_data:
   worker_temp:
+  prometheus_data:
 
 networks:
   videoscale-network:

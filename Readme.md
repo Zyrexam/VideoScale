@@ -31,16 +31,18 @@ Kafka (`video-processing-topic`) — with the 15 numbered interactions from
 - PostgreSQL 15
 - FFmpeg
 - Next.js 16 + Tailwind CSS 4
-- Docker Compose
+- Podman Compose
 
 ## How to Run
-1. `docker compose up -d`
+1. `podman compose up -d` (Windows/macOS: `podman machine start` first)
 2. Wait ~30 seconds for Kafka
 3. `mvn spring-boot:run` — backend on http://localhost:8080
 4. `cd frontend && npm run dev` — UI on http://localhost:3000
 
+Prometheus is at http://localhost:9090; it scrapes the API on :8080 and the worker on :8081.
+
 ## Prerequisites
-- Java 17, Node 20+, Docker
+- Java 17, Node 20+, Podman (with a compose provider such as `podman-compose`)
 - **FFmpeg on PATH** (with `libx264`) — the worker shells out to it; without it every job fails at PROCESSING. Verify: `ffmpeg -version`
 
 ## Configuration

@@ -5,6 +5,7 @@ import com.example.VideoScale.dto.JobStatusResponse;
 import com.example.VideoScale.entity.VideoJob;
 import com.example.VideoScale.repository.VideoJobRepository;
 import com.example.VideoScale.service.VideoStorageService;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -17,6 +18,7 @@ import java.util.Set;
 
 @RestController
 @RequestMapping("/api/videos")
+@ConditionalOnProperty(name = "videoscale.role", havingValue = "api", matchIfMissing = true)
 public class VideoStatusController {
 
     private static final Set<String> RENDITIONS = Set.of("720p", "360p");

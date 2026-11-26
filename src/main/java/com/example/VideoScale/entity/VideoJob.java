@@ -26,6 +26,14 @@ public class VideoJob {
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 
+    // updated_at is overwritten on every status transition, so it only retains the
+    // end-to-end interval. These two keep the boundaries the breakdown needs.
+    @Column(name = "processing_started_at")
+    private LocalDateTime processingStartedAt;
+
+    @Column(name = "completed_at")
+    private LocalDateTime completedAt;
+
     // Was varchar(255) by default; FFmpeg/network error text overflows that and either
     // truncates or fails the write entirely.
     @Column(name = "error_message", length = 2000)
@@ -61,6 +69,12 @@ public class VideoJob {
 
     public LocalDateTime getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
+
+    public LocalDateTime getProcessingStartedAt() { return processingStartedAt; }
+    public void setProcessingStartedAt(LocalDateTime processingStartedAt) { this.processingStartedAt = processingStartedAt; }
+
+    public LocalDateTime getCompletedAt() { return completedAt; }
+    public void setCompletedAt(LocalDateTime completedAt) { this.completedAt = completedAt; }
 
     public String getErrorMessage() { return errorMessage; }
     public void setErrorMessage(String errorMessage) { this.errorMessage = errorMessage; }
